@@ -110,8 +110,10 @@ func (c *pcideviceCollector) Update(ch chan<- prometheus.Metric) error {
 	}
 
 	for _, device := range devices {
+		locationLabels := device.Location.Strings()
+
 		// The device location is represented in separated format.
-		values := device.Location.Strings()
+		values := append([]string{}, locationLabels...)
 		if device.ParentLocation != nil {
 			values = append(values, device.ParentLocation.Strings()...)
 		} else {
@@ -125,17 +127,24 @@ func (c *pcideviceCollector) Update(ch chan<- prometheus.Metric) error {
 
 		ch <- c.infoDesc.mustNewConstMetric(1.0, values...)
 
-		// MaxLinkSpeed and CurrentLinkSpeed are represnted in GT/s
-		maxLinkSpeedTS := float64(int64(*device.MaxLinkSpeed * 1e9))
-		currentLinkSpeedTS := float64(int64(*device.CurrentLinkSpeed * 1e9))
+		// MaxLinkSpeed and CurrentLinkSpeed are represented in GT/s. Guard against
+		// missing sysfs attributes before dereferencing the returned pointers.
+		if device.MaxLinkSpeed != nil {
+			maxLinkSpeedTS := float64(int64(*device.MaxLinkSpeed * 1e9))
+			ch <- c.descs[0].mustNewConstMetric(maxLinkSpeedTS, locationLabels...)
+		}
 
-		for i, val := range []float64{
-			maxLinkSpeedTS,
-			float64(*device.MaxLinkWidth),
-			currentLinkSpeedTS,
-			float64(*device.CurrentLinkWidth),
-		} {
-			ch <- c.descs[i].mustNewConstMetric(val, device.Location.Strings()...)
+		if device.MaxLinkWidth != nil {
+			ch <- c.descs[1].mustNewConstMetric(float64(*device.MaxLinkWidth), locationLabels...)
+		}
+
+		if device.CurrentLinkSpeed != nil {
+			currentLinkSpeedTS := float64(int64(*device.CurrentLinkSpeed * 1e9))
+			ch <- c.descs[2].mustNewConstMetric(currentLinkSpeedTS, locationLabels...)
+		}
+
+		if device.CurrentLinkWidth != nil {
+			ch <- c.descs[3].mustNewConstMetric(float64(*device.CurrentLinkWidth), locationLabels...)
 		}
 	}
 
